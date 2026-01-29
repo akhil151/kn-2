@@ -1,10 +1,15 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { calculateImpact, commitAction, getProgress } from '../api';
+import { calculateImpact, commitAction, getProgress, getCurrentUser, getToken, logoutUser } from '../api';
 
 const AppContext = createContext();
 
 export const AppProvider = ({ children }) => {
-    // State
+    // Authentication State
+    const [user, setUser] = useState(null);
+    const [isAuthenticated, setIsAuthenticated] = useState(false);
+    const [authLoading, setAuthLoading] = useState(true);
+
+    // App State
     const [userData, setUserData] = useState({
         electricity_kwh: 0,
         electricity_cost: 0,
@@ -25,11 +30,56 @@ export const AppProvider = ({ children }) => {
         estimated_co2_reduction: 0
     });
 
+    // Check authentication status on app load
+    useEffect(() => {
+        checkAuthStatus();
+    }, []);
+
     // Initial load generic calculation
     useEffect(() => {
+        if (!authLoading) {
+            runCalculation(userData);
+            loadProgress();
+        }
+    }, [authLoading]);
+
+    const checkAuthStatus = async () => {
+        const token = getToken();
+        if (token) {
+            try {
+                const userData = await getCurrentUser();
+                setUser(userData);
+                setIsAuthenticated(true);
+            } catch (error) {
+                // Token invalid or expired
+                console.log("Auth check failed, user not logged in");
+                logoutUser();
+                setUser(null);
+                setIsAuthenticated(false);
+            }
+        } else {
+            setIsAuthenticated(false);
+            setUser(null);
+        }
+        setAuthLoading(false);
+    };
+
+    const handleAuthSuccess = (userData) => {
+        setUser(userData);
+        setIsAuthenticated(true);
+        // Refresh calculations with user context
         runCalculation(userData);
         loadProgress();
-    }, []);
+    };
+
+    const handleLogout = () => {
+        logoutUser();
+        setUser(null);
+        setIsAuthenticated(false);
+        // Keep app functional for anonymous users
+        runCalculation(userData);
+        loadProgress();
+    };
 
     const runCalculation = async (data) => {
         setLoading(true);
@@ -37,7 +87,23 @@ export const AppProvider = ({ children }) => {
             const res = await calculateImpact(data);
             setResults(res);
         } catch (error) {
-            console.error("Calculation Failed", error);
+            console.error("Calculation Failed:", error);
+            
+            // Show user-friendly error message but don't break the UI
+            setResults({
+                total_emissions_kg: 0,
+                breakdown: {
+                    electricity: 0,
+                    transport: 0,
+                    waste: 0,
+                    ac_impact: 0
+                },
+                top_contributor: "Unknown",
+                recommendations: [],
+                ai_insight: "Unable to calculate impact at the moment. Please check your internet connection and try again.",
+                weather_context: null,
+                error: true
+            });
         } finally {
             setLoading(false);
         }
@@ -48,15 +114,28 @@ export const AppProvider = ({ children }) => {
             const progressData = await getProgress();
             setProgress(progressData);
         } catch (error) {
-            console.error("Failed to load progress", error);
+            console.error("Failed to load progress:", error);
+            
+            // Keep existing progress or set defaults
+            if (!progress.committed_actions.length) {
+                setProgress({
+                    committed_actions: [],
+                    actions_count: 0,
+                    total_monthly_saving: 0,
+                    estimated_co2_reduction: 0
+                });
+            }
         }
     };
 
     const updateUserData = (newData) => {
         const updated = { ...userData, ...newData };
         setUserData(updated);
-        // "After ANY change... Recompute"
-        runCalculation(updated);
+        
+        // Debounce calculations to avoid excessive API calls
+        setTimeout(() => {
+            runCalculation(updated);
+        }, 300);
     };
 
     const handleCommitAction = async (actionId, actionTitle, monthlySaving) => {
@@ -72,19 +151,31 @@ export const AppProvider = ({ children }) => {
                 console.log(`✓ Action committed: ${actionTitle}`);
             }
         } catch (error) {
-            console.error("Failed to commit action", error);
+            console.error("Failed to commit action:", error);
+            
+            // Show user feedback but don't break the UI
+            alert("Unable to commit action at the moment. Please try again later.");
         }
     };
 
     return (
         <AppContext.Provider value={{ 
+            // Data & calculations
             userData, 
             updateUserData, 
             results, 
             loading,
             progress,
             handleCommitAction,
-            loadProgress
+            loadProgress,
+            
+            // Authentication
+            user,
+            isAuthenticated,
+            authLoading,
+            handleAuthSuccess,
+            handleLogout,
+            checkAuthStatus
         }}>
             {children}
         </AppContext.Provider>

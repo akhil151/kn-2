@@ -12,6 +12,11 @@ class UserInput(BaseModel):
     # New fields (optional with defaults)
     weekly_distance_km: Optional[float] = Field(default=100.0, description="Weekly travel distance in km")
     uses_solar: Optional[bool] = Field(default=False, description="Uses solar panels")
+    
+    # User context (will be added by backend, not sent by frontend)
+    user_type: Optional[Literal["individual", "organization"]] = Field(default="individual", description="User type")
+    organization_name: Optional[str] = Field(default=None, description="Organization name if applicable")
+    member_count: Optional[int] = Field(default=None, description="Number of organization members")
 
     class Config:
         json_schema_extra = {

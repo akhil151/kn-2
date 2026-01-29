@@ -5,3 +5,8 @@ pydantic
 python-dotenv
 requests
 pdfplumber
+pyjwt
+passlib[bcrypt]
+motor
+beanie
+google-genai
